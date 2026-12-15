@@ -78,3 +78,12 @@ personal use / sideload-er jonno thik ase.
 Kotlin + Jetpack Compose + Material 3, minSdk 26, targetSdk 35.
 
 Made for Motasim (neel-kuhok) 🇧🇩
+
+## APK download (auto-build)
+
+Prottek push-e GitHub nijei APK banay. Download korte:
+
+1. Repo-r **Actions** tab-e jao
+2. Latest **Build APK** run-ta kholo (green tick mane ready)
+3. Niche **Artifacts** theke **phone-cleaner-apk** download koro
+4. Zip khulle bhitore `app-debug.apk` paba — phone-e install koro
