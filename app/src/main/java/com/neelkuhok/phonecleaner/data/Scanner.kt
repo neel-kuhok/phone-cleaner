@@ -137,6 +137,97 @@ object Scanner {
         }
     }
 
+    private val tempExtensions = listOf(
+        ".tmp", ".temp", ".log", ".bak", ".part", ".crdownload", ".thumb", ".cache")
+
+    /**
+     * Junk scan (accessible files only, via MediaStore concrete
+     * collections so delete-consent URIs stay valid):
+     * temp/log/backup/partial files, empty (0-byte) files, old .apk
+     * installers in Downloads, old downloads, duplicate extras.
+     * Other apps' private cache is NOT reachable without root and is
+     * never claimed as cleaned.
+     */
+    fun scanJunk(context: Context): JunkResult {
+        val temp = mutableListOf<FileEntry>()
+        val installers = mutableListOf<FileEntry>()
+        val collections = buildList {
+            add(MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL))
+            add(MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL))
+            add(MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL))
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                add(MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL))
+            }
+        }
+        val projection = arrayOf(
+            MediaStore.Files.FileColumns._ID,
+            MediaStore.Files.FileColumns.DISPLAY_NAME,
+            MediaStore.Files.FileColumns.SIZE,
+            MediaStore.Files.FileColumns.DATE_MODIFIED,
+            MediaStore.Files.FileColumns.MIME_TYPE,
+            MediaStore.Files.FileColumns.RELATIVE_PATH,
+        )
+        // Temp-ish names or empty files, in any concrete collection.
+        val likeClauses = tempExtensions.joinToString(" OR ") {
+            "${MediaStore.Files.FileColumns.DISPLAY_NAME} LIKE ?"
+        }
+        val selection = "($likeClauses) OR ${MediaStore.Files.FileColumns.SIZE} = 0" +
+            " OR ${MediaStore.Files.FileColumns.DISPLAY_NAME} LIKE ?"
+        val args = (tempExtensions.map { "%$it" } + "%.apk").toTypedArray()
+        for (collection in collections) {
+            try {
+                context.contentResolver.query(
+                    collection, projection, selection, args,
+                    "${MediaStore.Files.FileColumns.SIZE} DESC",
+                )?.use { cursor ->
+                    val idCol = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns._ID)
+                    val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.DISPLAY_NAME)
+                    val sizeCol = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.SIZE)
+                    val modCol = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.DATE_MODIFIED)
+                    val mimeCol = cursor.getColumnIndex(MediaStore.Files.FileColumns.MIME_TYPE)
+                    val pathCol = cursor.getColumnIndex(MediaStore.Files.FileColumns.RELATIVE_PATH)
+                    while (cursor.moveToNext()) {
+                        val id = cursor.getLong(idCol)
+                        val name = cursor.getString(nameCol) ?: "file-$id"
+                        val lower = name.lowercase()
+                        val path = if (pathCol >= 0) cursor.getString(pathCol) else null
+                        val entry = FileEntry(
+                            uri = android.content.ContentUris.withAppendedId(collection, id),
+                            name = name,
+                            sizeBytes = cursor.getLong(sizeCol),
+                            modifiedMs = cursor.getLong(modCol) * 1000,
+                            mimeType = if (mimeCol >= 0) cursor.getString(mimeCol) else null,
+                            relativePath = path,
+                        )
+                        when {
+                            lower.endsWith(".apk") &&
+                                path?.contains("Download", ignoreCase = true) == true ->
+                                installers += entry.copy(category = "পুরানো APK")
+                            entry.sizeBytes == 0L ->
+                                temp += entry.copy(category = "খালি ফাইল")
+                            tempExtensions.any { lower.endsWith(it) } ->
+                                temp += entry.copy(category = "Temp ফাইল")
+                        }
+                    }
+                }
+            } catch (e: SecurityException) {
+                // Permission not granted yet; UI asks for it.
+            } catch (e: Exception) {
+                // One bad collection must not kill the whole junk scan.
+            }
+        }
+        val large = scanLargeFiles(context)
+        return JunkResult(
+            tempFiles = temp.distinctBy { it.uri },
+            oldInstallers = installers.distinctBy { it.uri },
+            oldDownloads = scanOldDownloads(context)
+                .map { it.copy(category = "পুরানো ডাউনলোড") },
+            duplicateExtras = findDuplicates(large)
+                .flatMap { it.drop(1) }
+                .map { it.copy(category = "ডুপ্লিকেট") },
+        )
+    }
+
     /** Duplicate-ish: same size + same extension, different name. */
     fun findDuplicates(files: List<FileEntry>): List<List<FileEntry>> =
         files.groupBy { it.sizeBytes to (it.name.substringAfterLast('.', "").lowercase()) }

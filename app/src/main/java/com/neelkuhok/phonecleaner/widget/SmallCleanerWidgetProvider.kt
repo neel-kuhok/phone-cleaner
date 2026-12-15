@@ -14,10 +14,9 @@ import com.neelkuhok.phonecleaner.R
  * Small (2x1) home-screen widget: round gradient sparkle button +
  * "পরিষ্কার" label + tiny free-space %.
  *
- * Tap anywhere -> same EdgeGlowActivity edge-lighting + cache clean
- * as the big widget. Honest behaviour is unchanged: only this app's
- * own cache is deleted; other apps' cache needs Settings (the app
- * opens with a Bengali guide after cleaning).
+ * Tap anywhere -> same EdgeGlowActivity edge-lighting + junk clean
+ * as the big widget: own temp cleared, then the app opens into the
+ * junk scan for confirmation. No fake cache claims.
  */
 class SmallCleanerWidgetProvider : AppWidgetProvider() {
 

@@ -18,6 +18,11 @@ English label. No ads, no tracking, no fake "RAM booster" / "CPU cooler"
   (`QUERY_ALL_PACKAGES`). Icon, package name, size, System/User badge.
 - **Bloatware sondeho** — preinstalled app jegula kokhono use hoy nai.
 - **Last used** — Usage Access permission dile kon app kobe use hoise dekhay.
+- **Junk cleaner (Smart Clean)** — temp/log/backup/partial file, khali
+  (0-byte) file, Downloads-e pore thaka purano APK, 90+ diner purano
+  download, duplicate barati copy — scan kore category onujayi dekhay.
+  Nirapod junk (temp/khali + purano APK) age theke select thake, bakita
+  nije tick dite hoy; delete-e system confirmation dialog ashe.
 - **Boro file** — 10 MB+ file MediaStore diye khuje, select kore delete
   (system confirmation dialog ashe).
 - **Purano download** — Download folder-e 90+ diner purano file.
@@ -28,23 +33,22 @@ English label. No ads, no tracking, no fake "RAM booster" / "CPU cooler"
 
 ## Home-screen Widget 🧹
 
-Home screen-e long-press → Widgets → **CleanTom ক্যাশ পরিষ্কার** widget ta boshao.
-Widget-e khali jayga % dekhabe, ar boro **"ক্যাশ পরিষ্কার করো"** button-e
+Home screen-e long-press → Widgets → **CleanTom জাঙ্ক পরিষ্কার** widget ta boshao.
+Widget-e khali jayga % dekhabe, ar boro **"জাঙ্ক পরিষ্কার করো"** button-e
 tap korle prothome screen-er char kinara **edge lighting-er moto jolbe**
 (mint/sky/coral gradient ghure ghure flow korbe, ~2 second), tarpor ei
-app-er nijer cache/temp file porishkar hoye koto MB mukto holo seta
-dekhabe ar app khule jabe.
+app-er nijer temp junk + khali folder porishkar hoye app khule soja
+**junk scan** start hobe — temp file, purano download/APK, duplicate
+khuje result dekhabe, tumi confirm korlei delete hobe.
 
-Sotti kotha: Android-er niyome ekta app onno app-er cache nije delete
-korte pare na (root chara). Tai widget tap-er por app khule ekta guide
-dekhabe — Settings → Apps → Storage → Clear cache — ar boro app gula
-size onujayi sajano list theke direct Settings-e jawa jabe. Vua
-"sudhu ek tap-e sob cache gayeb" dekhano hoy na.
+Sotti kotha: junk mane j file gula sotti pawa jay (MediaStore diye).
+Android-er niyome ekta app onno app-er private cache nije delete korte
+pare na (root chara), tai "sob cache gayeb" vua dabi ei app kore na.
 
 **Chhoto widget-o ase (2x1):** Widgets list-e **"CleanTom (ছোট)"** —
 gol gradient sparkle button + "CleanTom" lekha + chhoto kore khali
 jayga %. Tap korle boro widget-er motoi edge lighting jolbe, tarpor
-cache porishkar hobe. Jayga kom thakle eitai boshao.
+junk scan start hobe. Jayga kom thakle eitai boshao.
 
 ## Build / Install (Android Studio)
 

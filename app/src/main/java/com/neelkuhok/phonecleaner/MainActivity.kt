@@ -65,8 +65,9 @@ import java.util.Date
 import java.util.Locale
 
 class MainActivity : ComponentActivity() {
-    // Widget tap lands here: show the honest cache-guide dialog.
-    private val cacheGuideFreed = mutableStateOf<Long?>(null)
+    // Widget tap lands here (after edge lighting): start the junk scan.
+    // Value = bytes of own temp junk already cleared by the widget.
+    private val junkScanFreed = mutableStateOf<Long?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -74,8 +75,8 @@ class MainActivity : ComponentActivity() {
         setContent {
             PhoneCleanerTheme {
                 CleanerApp(
-                    cacheGuideFreed = cacheGuideFreed.value,
-                    onDismissCacheGuide = { cacheGuideFreed.value = null },
+                    junkScanFreed = junkScanFreed.value,
+                    onJunkScanStarted = { junkScanFreed.value = null },
                 )
             }
         }
@@ -88,13 +89,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleWidgetIntent(intent: Intent?) {
-        if (intent?.getBooleanExtra(EXTRA_OPEN_CACHE_GUIDE, false) == true) {
-            cacheGuideFreed.value = intent.getLongExtra(EXTRA_FREED_BYTES, 0L)
+        if (intent?.getBooleanExtra(EXTRA_START_JUNK_SCAN, false) == true) {
+            junkScanFreed.value = intent.getLongExtra(EXTRA_FREED_BYTES, 0L)
         }
     }
 
     companion object {
-        const val EXTRA_OPEN_CACHE_GUIDE = "open_cache_guide"
+        const val EXTRA_START_JUNK_SCAN = "start_junk_scan"
         const val EXTRA_FREED_BYTES = "freed_bytes"
     }
 }
@@ -107,8 +108,8 @@ enum class Tab(val bn: String, val en: String, val icon: ImageVector) {
 
 @Composable
 fun CleanerApp(
-    cacheGuideFreed: Long? = null,
-    onDismissCacheGuide: () -> Unit = {},
+    junkScanFreed: Long? = null,
+    onJunkScanStarted: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -120,6 +121,7 @@ fun CleanerApp(
     var apps by remember { mutableStateOf<List<AppEntry>>(emptyList()) }
     var files by remember { mutableStateOf<List<FileEntry>>(emptyList()) }
     var oldDownloads by remember { mutableStateOf<List<FileEntry>>(emptyList()) }
+    var junk by remember { mutableStateOf(JunkResult()) }
     val storage = remember { Scanner.storageInfo() }
     var usageAccess by remember { mutableStateOf(Scanner.hasUsageAccess(context)) }
 
@@ -134,12 +136,12 @@ fun CleanerApp(
     fun runScan() {
         scanning = true
         scope.launch {
-            val (a, f, o) = withContext(Dispatchers.IO) {
+            val (a, f, j) = withContext(Dispatchers.IO) {
                 Triple(Scanner.scanApps(context),
                     Scanner.scanLargeFiles(context),
-                    Scanner.scanOldDownloads(context))
+                    Scanner.scanJunk(context))
             }
-            apps = a; files = f; oldDownloads = o
+            apps = a; files = f; junk = j; oldDownloads = j.oldDownloads
             usageAccess = Scanner.hasUsageAccess(context)
             scanning = false; scanned = true
             if (pendingResult) { showResult = true; pendingResult = false }
@@ -157,35 +159,18 @@ fun CleanerApp(
         if (granted) runScan() else permLauncher.launch(mediaPerms)
     }
 
-    if (cacheGuideFreed != null) {
-        AlertDialog(
-            onDismissRequest = onDismissCacheGuide,
-            title = { Text("ক্যাশ পরিষ্কার হইছে ✨") },
-            text = {
-                Text(
-                    "এই অ্যাপের নিজের ক্যাশ পরিষ্কার করে " +
-                    "${formatBytes(cacheGuideFreed)} মুক্ত হইছে।\n\n" +
-                    "সত্যি কথা: Android-এর নিয়মে একটা অ্যাপ অন্য অ্যাপের ক্যাশ " +
-                    "নিজে delete করতে পারে না (root ছাড়া)। যেসব cleaner app " +
-                    "\"সব ক্যাশ পরিষ্কার\" বলে, বেশিরভাগই ভুয়া দেখায়।\n\n" +
-                    "অন্য অ্যাপের ক্যাশ পরিষ্কার করতে: Settings → Apps → অ্যাপটা " +
-                    "বেছে নাও → Storage → Clear cache। বড় অ্যাপগুলো এই অ্যাপের " +
-                    "\"সব অ্যাপ\" tab-এ size অনুযায়ী সাজানো আছে, ওখান থেকে " +
-                    "Settings বাটনে সরাসরি যেতে পারবা।"
-                )
-            },
-            confirmButton = {
-                Button(onClick = { tab = Tab.APPS; onDismissCacheGuide() },
-                    colors = ButtonDefaults.buttonColors(containerColor = TealDeep)) {
-                    Text("বড় অ্যাপগুলো দেখাও")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = onDismissCacheGuide) { Text("ঠিক আছে") }
-            },
-            containerColor = Color.White,
-            shape = RoundedCornerShape(28.dp),
-        )
+    // Widget tap: edge lighting already played; run the junk scan now.
+    LaunchedEffect(junkScanFreed) {
+        if (junkScanFreed != null) {
+            if (junkScanFreed > 0) {
+                Toast.makeText(context,
+                    "নিজের জাঙ্ক পরিষ্কার হইছে ✨ ${formatBytes(junkScanFreed)} মুক্ত, " +
+                        "এবার বাকি জাঙ্ক খুঁজতেছি…",
+                    Toast.LENGTH_LONG).show()
+            }
+            onJunkScanStarted()
+            startScan(withResult = true)
+        }
     }
 
     Box(Modifier.fillMaxSize().background(PageGradient)) {
@@ -222,19 +207,21 @@ fun CleanerApp(
             Box(Modifier.padding(padding)) {
                 when {
                     scanning -> ScanningScreen()
-                    showResult -> ResultScreen(apps, files, oldDownloads,
+                    showResult -> ResultScreen(apps, files, junk,
+                        onCleanJunk = { showResult = false; fileMode = FileMode.JUNK; tab = Tab.FILES },
                         onReviewFiles = { showResult = false; fileMode = FileMode.LARGE; tab = Tab.FILES },
                         onReviewApps = { showResult = false; tab = Tab.APPS },
                         onDone = { showResult = false; tab = Tab.HOME })
                     tab == Tab.HOME -> HomeScreen(storage, scanning, scanned, apps, files,
-                        oldDownloads, usageAccess,
+                        oldDownloads, junk, usageAccess,
                         onScan = { startScan(withResult = true) },
                         onOpenApps = { tab = Tab.APPS },
+                        onOpenJunk = { fileMode = FileMode.JUNK; tab = Tab.FILES },
                         onOpenFiles = { fileMode = FileMode.LARGE; tab = Tab.FILES },
                         onOpenDuplicates = { fileMode = FileMode.DUPLICATE; tab = Tab.FILES },
                         onOpenOld = { fileMode = FileMode.OLD; tab = Tab.FILES })
                     tab == Tab.APPS -> AppsScreen(apps, scanned, onScan = { startScan() })
-                    else -> FilesScreen(files, oldDownloads, scanned, fileMode,
+                    else -> FilesScreen(files, oldDownloads, junk, scanned, fileMode,
                         onModeChange = { fileMode = it },
                         onScan = { startScan() }, onRescan = { runScan() })
                 }
@@ -287,8 +274,9 @@ fun StorageRing(storage: StorageInfo) {
 fun HomeScreen(
     storage: StorageInfo, scanning: Boolean, scanned: Boolean,
     apps: List<AppEntry>, files: List<FileEntry>, oldDownloads: List<FileEntry>,
+    junk: JunkResult,
     usageAccess: Boolean, onScan: () -> Unit,
-    onOpenApps: () -> Unit, onOpenFiles: () -> Unit,
+    onOpenApps: () -> Unit, onOpenJunk: () -> Unit, onOpenFiles: () -> Unit,
     onOpenDuplicates: () -> Unit, onOpenOld: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -326,7 +314,7 @@ fun HomeScreen(
                         Box(Modifier.clip(RoundedCornerShape(18.dp))
                             .background(Color(0xFFEAF7E4))
                             .padding(horizontal = 14.dp, vertical = 10.dp)) {
-                            Text("হেই! আমি Tom 👋\nআজ ফোনটা পরিষ্কার করি?",
+                            Text("হেই! আমি Tom 👋\nআজ জাঙ্ক পরিষ্কার করি?",
                                 fontWeight = FontWeight.Bold, color = TextMain, fontSize = 15.sp)
                         }
                         Spacer(Modifier.height(12.dp))
@@ -369,8 +357,9 @@ fun HomeScreen(
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     ToolCard(Modifier.weight(1f), Icons.Filled.DeleteSweep, "জাঙ্ক ক্লিনার",
-                        "Junk Cleaner", if (scanned) formatBytes(reclaimable) else "স্ক্যান করো",
-                        LeafDeep, Color(0xFFE3F7E4), onOpenFiles)
+                        "Junk Cleaner",
+                        if (scanned) "${formatBytes(junk.totalBytes)} জাঙ্ক" else "স্ক্যান করো",
+                        LeafDeep, Color(0xFFE3F7E4), onOpenJunk)
                     ToolCard(Modifier.weight(1f), Icons.Filled.Apps, "অ্যাপ ম্যানেজার",
                         "App Manager", if (scanned) "${apps.size} টা অ্যাপ" else "স্ক্যান করো",
                         Violet, Color(0xFFEAF2FF), onOpenApps)
@@ -436,7 +425,7 @@ fun HomeScreen(
             }
         }
         item {
-            Text("কোনো কিছু নিজে নিজে delete হবে না। প্রতিটা delete-এর আগে তোমার confirmation লাগবে। No ads, no tracking, no fake RAM booster / CPU cooler.",
+            Text("জাঙ্ক মানে temp/খালি ফাইল, পুরানো ডাউনলোড ও APK, ডুপ্লিকেট — যেগুলো সত্যি পাওয়া যায়। অন্য অ্যাপের private cache Android root ছাড়া delete করতে দেয় না, তাই ওটা পরিষ্কারের ভুয়া দাবি নাই। কোনো কিছু নিজে নিজে delete হবে না, প্রতিটা delete-এর আগে তোমার confirmation লাগবে। No ads, no tracking, no fake RAM booster / CPU cooler.",
                 color = TextDim, fontSize = 13.sp)
         }
     }
@@ -468,9 +457,9 @@ fun ToolCard(modifier: Modifier, icon: ImageVector, bn: String, en: String,
 fun ScanningScreen() {
     val steps = listOf(
         "অ্যাপ খুঁজতেছি (লুকানো সহ)" to Icons.Filled.Apps,
-        "বড় ফাইল খুঁজতেছি" to Icons.Filled.Folder,
-        "পুরানো ডাউনলোড দেখতেছি" to Icons.Filled.Download,
-        "ডুপ্লিকেট মিলাচ্ছি" to Icons.Filled.ContentCopy,
+        "Temp / খালি ফাইল খুঁজতেছি" to Icons.Filled.DeleteSweep,
+        "পুরানো ডাউনলোড ও APK দেখতেছি" to Icons.Filled.Download,
+        "ডুপ্লিকেট ও বড় ফাইল মিলাচ্ছি" to Icons.Filled.ContentCopy,
     )
     Column(Modifier.fillMaxSize().padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -502,13 +491,13 @@ fun ScanningScreen() {
 
 @Composable
 fun ResultScreen(apps: List<AppEntry>, files: List<FileEntry>,
-                 oldDownloads: List<FileEntry>,
+                 junk: JunkResult,
+                 onCleanJunk: () -> Unit,
                  onReviewFiles: () -> Unit, onReviewApps: () -> Unit,
                  onDone: () -> Unit) {
     val hidden = apps.count { it.isSystem || !it.isEnabled }
     val bloat = apps.count { it.looksLikeBloat }
     val reclaimable = files.sumOf { it.sizeBytes }
-    val dupGroups = Scanner.findDuplicates(files)
     LazyColumn(Modifier.fillMaxSize(),
         contentPadding = PaddingValues(24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -522,36 +511,47 @@ fun ResultScreen(apps: List<AppEntry>, files: List<FileEntry>,
                         modifier = Modifier.size(30.dp))
                 }
                 Spacer(Modifier.height(12.dp))
-                Text("স্ক্যান শেষ! 🎉", fontSize = 28.sp,
+                Text("জাঙ্ক পাওয়া গেছে! 🧹", fontSize = 28.sp,
                     fontWeight = FontWeight.ExtraBold, color = TextMain)
-                Text(formatBytes(reclaimable), fontSize = 44.sp,
+                Text(formatBytes(junk.totalBytes), fontSize = 44.sp,
                     fontWeight = FontWeight.ExtraBold, color = LeafDeep)
-                Text("বড় ফাইলে মুক্ত হতে পারে — delete করার আগে নিজে দেখে নাও",
+                Text("জাঙ্ক পরিষ্কার করলে মুক্ত হতে পারে — delete-এর আগে নিজে দেখে নাও",
                     color = TextDim, fontSize = 13.sp)
             }
         }
         item {
             GlassCard(Modifier.fillMaxWidth()) {
-                ResultLine("বড় ফাইল (10 MB+)", "${files.size} টা • ${formatBytes(reclaimable)}")
-                ResultLine("লুকানো / system অ্যাপ", "$hidden টা")
-                ResultLine("Bloatware সন্দেহ", "$bloat টা")
-                ResultLine("ডুপ্লিকেট গ্রুপ", "${dupGroups.size} টা")
-                ResultLine("পুরানো ডাউনলোড", "${oldDownloads.size} টা")
+                ResultLine("Temp / খালি ফাইল",
+                    "${junk.tempFiles.size} টা • ${formatBytes(junk.tempFiles.sumOf { it.sizeBytes })}")
+                ResultLine("পুরানো APK (Downloads)",
+                    "${junk.oldInstallers.size} টা • ${formatBytes(junk.oldInstallers.sumOf { it.sizeBytes })}")
+                ResultLine("পুরানো ডাউনলোড (90+ দিন)",
+                    "${junk.oldDownloads.size} টা • ${formatBytes(junk.oldDownloads.sumOf { it.sizeBytes })}")
+                ResultLine("ডুপ্লিকেট বাড়তি কপি",
+                    "${junk.duplicateExtras.size} টা • ${formatBytes(junk.duplicateExtras.sumOf { it.sizeBytes })}")
+                ResultLine("বড় ফাইল (10 MB+, আলাদা দেখো)",
+                    "${files.size} টা • ${formatBytes(reclaimable)}")
+                ResultLine("লুকানো / system অ্যাপ", "$hidden টা • Bloatware? $bloat টা")
             }
         }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxWidth()) {
-                Button(onClick = onReviewFiles,
+                Button(onClick = onCleanJunk,
                     modifier = Modifier.fillMaxWidth().height(58.dp),
                     shape = RoundedCornerShape(20.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent),
                     contentPadding = PaddingValues(0.dp)) {
                     Box(Modifier.fillMaxSize().background(HeroGradient, RoundedCornerShape(20.dp)),
                         contentAlignment = Alignment.Center) {
-                        Text("ফাইলগুলো দেখি", color = Color.White,
+                        Text("🧹 জাঙ্ক পরিষ্কার করো", color = Color.White,
                             fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
                     }
+                }
+                OutlinedButton(onClick = onReviewFiles,
+                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                    shape = RoundedCornerShape(18.dp)) {
+                    Text("বড় ফাইলগুলো দেখি", fontWeight = FontWeight.Bold)
                 }
                 OutlinedButton(onClick = onReviewApps,
                     modifier = Modifier.fillMaxWidth().height(52.dp),
@@ -793,11 +793,12 @@ fun Badge(text: String, color: Color) {
 }
 
 enum class FileMode(val bn: String) {
-    LARGE("বড় ফাইল (10 MB+)"), OLD("পুরানো ডাউনলোড"), DUPLICATE("ডুপ্লিকেট")
+    JUNK("জাঙ্ক"), LARGE("বড় ফাইল (10 MB+)"), OLD("পুরানো ডাউনলোড"), DUPLICATE("ডুপ্লিকেট")
 }
 
 @Composable
 fun FilesScreen(files: List<FileEntry>, oldDownloads: List<FileEntry>,
+                junk: JunkResult,
                 scanned: Boolean, mode: FileMode, onModeChange: (FileMode) -> Unit,
                 onScan: () -> Unit, onRescan: () -> Unit) {
     val context = LocalContext.current
@@ -809,16 +810,26 @@ fun FilesScreen(files: List<FileEntry>, oldDownloads: List<FileEntry>,
         }
     }
     val shown = when (mode) {
+        FileMode.JUNK -> junk.all
         FileMode.LARGE -> files
         FileMode.OLD -> oldDownloads
         FileMode.DUPLICATE -> duplicates
+    }
+
+    // Junk mode: safe junk (temp/empty + old APK) pre-selected;
+    // old downloads & duplicates stay for the user to tick.
+    LaunchedEffect(mode, junk) {
+        if (mode == FileMode.JUNK) {
+            selected.clear()
+            selected.addAll(junk.safe.distinctBy { it.uri }.map { it.uri })
+        }
     }
 
     val deleteLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
             selected.clear(); onRescan()
-            Toast.makeText(context, "ফাইল delete হইছে ✅",
+            Toast.makeText(context, "জাঙ্ক পরিষ্কার হইছে ✅",
                 Toast.LENGTH_SHORT).show()
         }
     }
@@ -865,8 +876,11 @@ fun FilesScreen(files: List<FileEntry>, oldDownloads: List<FileEntry>,
 
     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
         Spacer(Modifier.height(20.dp))
-        Text("বড় ফাইল 🗂️", style = MaterialTheme.typography.headlineLarge)
-        Text("Select করে delete করো, confirmation আসবে", color = TextDim)
+        Text(if (mode == FileMode.JUNK) "জাঙ্ক পরিষ্কার 🧹" else "বড় ফাইল 🗂️",
+            style = MaterialTheme.typography.headlineLarge)
+        Text(if (mode == FileMode.JUNK)
+                "নিরাপদ জাঙ্ক select করা আছে, বাকিটা নিজে tick দাও — confirmation আসবে"
+            else "Select করে delete করো, confirmation আসবে", color = TextDim)
         Spacer(Modifier.height(14.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FileMode.entries.forEach { m ->
@@ -914,6 +928,10 @@ fun FilesScreen(files: List<FileEntry>, oldDownloads: List<FileEntry>,
                                 Text(file.name, fontWeight = FontWeight.SemiBold,
                                     color = TextMain, maxLines = 1,
                                     overflow = TextOverflow.Ellipsis)
+                                if (file.category != null) {
+                                    Badge(file.category, Rose)
+                                    Spacer(Modifier.height(2.dp))
+                                }
                                 Text("${file.relativePath ?: ""} • " +
                                     SimpleDateFormat("d MMM yyyy", Locale.ENGLISH)
                                         .format(Date(file.modifiedMs)),

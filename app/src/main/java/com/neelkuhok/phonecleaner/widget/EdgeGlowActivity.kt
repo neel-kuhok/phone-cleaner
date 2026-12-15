@@ -38,8 +38,8 @@ import kotlin.math.sin
 /**
  * Transparent full-screen activity shown when the widget button is tapped.
  * The screen edges glow like edge lighting — a flowing mint → sky → coral
- * gradient border with a soft outer bloom — while the cache is cleaned,
- * then the app opens on the cache-guide screen.
+ * gradient border with a soft outer bloom — while own junk is cleared,
+ * then the app opens straight into the junk scan.
  */
 class EdgeGlowActivity : ComponentActivity() {
 
@@ -51,23 +51,23 @@ class EdgeGlowActivity : ComponentActivity() {
             EdgeGlowBorder()
             LaunchedEffect(Unit) {
                 val freed = withContext(Dispatchers.IO) {
-                    CacheCleaner.clearOwnCache(this@EdgeGlowActivity)
+                    JunkCleaner.clearOwnJunk(this@EdgeGlowActivity)
                 }
-                CacheCleaner.saveLastCleaned(this@EdgeGlowActivity, freed)
+                JunkCleaner.saveLastCleaned(this@EdgeGlowActivity, freed)
                 refreshWidgets()
                 // Let the glow play ~2s total before handing over to the app.
                 delay(1_600)
                 Toast.makeText(
                     this@EdgeGlowActivity,
-                    if (freed > 0) "ক্যাশ পরিষ্কার হইছে ✨ ${CacheCleaner.formatBytes(freed)} মুক্ত"
-                    else "ক্যাশ আগেই পরিষ্কার ছিল ✨",
+                    if (freed > 0) "জাঙ্ক পরিষ্কার হইছে ✨ ${JunkCleaner.formatBytes(freed)} মুক্ত"
+                    else "জাঙ্ক খুঁজতেছি 🧹",
                     Toast.LENGTH_LONG,
                 ).show()
                 startActivity(
                     Intent(this@EdgeGlowActivity, MainActivity::class.java).apply {
                         flags = Intent.FLAG_ACTIVITY_NEW_TASK or
                             Intent.FLAG_ACTIVITY_CLEAR_TOP
-                        putExtra(MainActivity.EXTRA_OPEN_CACHE_GUIDE, true)
+                        putExtra(MainActivity.EXTRA_START_JUNK_SCAN, true)
                         putExtra(MainActivity.EXTRA_FREED_BYTES, freed)
                     },
                 )

@@ -14,13 +14,12 @@ import com.neelkuhok.phonecleaner.MainActivity
 import com.neelkuhok.phonecleaner.R
 
 /**
- * Home-screen widget: storage free % + one-tap "ক্যাশ পরিষ্কার".
+ * Home-screen widget: storage free % + one-tap "জাঙ্ক পরিষ্কার".
  *
- * Honest Android behaviour: an app can only delete its OWN cache/temp files.
- * Other apps' cache cannot be cleared without root or special permission,
- * so after cleaning its own cache the widget opens the app's cache-guide
- * screen, which explains (in Bengali) how to clear other apps' cache from
- * Settings. Nothing here fakes a bigger cleanup than really happened.
+ * Tap -> edge-lighting glow -> own temp/empty-folder junk cleared ->
+ * app opens straight into the junk scan (temp files, old downloads/APKs,
+ * duplicates), deleted only after user confirmation. Other apps'
+ * private cache is unreachable without root and never faked as cleaned.
  */
 class CleanerWidgetProvider : AppWidgetProvider() {
 
@@ -30,26 +29,26 @@ class CleanerWidgetProvider : AppWidgetProvider() {
         appWidgetIds: IntArray,
     ) {
         appWidgetIds.forEach { id ->
-            appWidgetManager.updateAppWidget(id, buildViews(context, CacheCleaner.lastCleanedText(context)))
+            appWidgetManager.updateAppWidget(id, buildViews(context, JunkCleaner.lastCleanedText(context)))
         }
     }
 
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
-        if (intent.action == ACTION_CLEAR_CACHE) {
-            val freed = CacheCleaner.clearOwnCache(context)
-            CacheCleaner.saveLastCleaned(context, freed)
+        if (intent.action == ACTION_CLEAN_JUNK) {
+            val freed = JunkCleaner.clearOwnJunk(context)
+            JunkCleaner.saveLastCleaned(context, freed)
             Toast.makeText(
                 context,
-                if (freed > 0) "ক্যাশ পরিষ্কার হইছে ✨ ${CacheCleaner.formatBytes(freed)} মুক্ত"
-                else "ক্যাশ আগেই পরিষ্কার ছিল ✨",
+                if (freed > 0) "জাঙ্ক পরিষ্কার হইছে ✨ ${JunkCleaner.formatBytes(freed)} মুক্ত"
+                else "জাঙ্ক খুঁজতেছি 🧹",
                 Toast.LENGTH_LONG,
             ).show()
             refreshAll(context)
-            // Open the app on the cache-guide screen for other apps' cache.
+            // Open the app straight into the junk scan.
             val open = Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                putExtra(MainActivity.EXTRA_OPEN_CACHE_GUIDE, true)
+                putExtra(MainActivity.EXTRA_START_JUNK_SCAN, true)
                 putExtra(MainActivity.EXTRA_FREED_BYTES, freed)
             }
             context.startActivity(open)
@@ -66,12 +65,12 @@ class CleanerWidgetProvider : AppWidgetProvider() {
         views.setTextViewText(R.id.widget_free_pct, "$freePct%")
         views.setTextViewText(
             R.id.widget_free_label,
-            "খালি জায়গা • ${CacheCleaner.formatBytes(free)} free",
+            "খালি জায়গা • ${JunkCleaner.formatBytes(free)} free",
         )
         views.setProgressBar(R.id.widget_storage_bar, 100, freePct, false)
         views.setTextViewText(R.id.widget_status, statusText)
 
-        // Tap -> edge-lighting glow activity, which cleans then opens the app.
+        // Tap -> edge-lighting glow, then junk scan in the app.
         val clearIntent = Intent(context, EdgeGlowActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK
         }
@@ -98,12 +97,12 @@ class CleanerWidgetProvider : AppWidgetProvider() {
             ComponentName(context, CleanerWidgetProvider::class.java),
         )
         ids.forEach { id ->
-            manager.updateAppWidget(id, buildViews(context, CacheCleaner.lastCleanedText(context)))
+            manager.updateAppWidget(id, buildViews(context, JunkCleaner.lastCleanedText(context)))
         }
     }
 
     companion object {
-        const val ACTION_CLEAR_CACHE =
-            "com.neelkuhok.phonecleaner.widget.ACTION_CLEAR_CACHE"
+        const val ACTION_CLEAN_JUNK =
+            "com.neelkuhok.phonecleaner.widget.ACTION_CLEAN_JUNK"
     }
 }

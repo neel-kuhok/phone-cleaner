@@ -27,7 +27,25 @@ data class FileEntry(
     val modifiedMs: Long,
     val mimeType: String?,
     val relativePath: String?,
+    val category: String? = null,   // junk category label, if any
 )
+
+/** Accessible junk found by a scan, grouped for the result screen. */
+data class JunkResult(
+    val tempFiles: List<FileEntry> = emptyList(),      // .tmp/.log/.bak/.part, empty files
+    val oldInstallers: List<FileEntry> = emptyList(),  // .apk sitting in Downloads
+    val oldDownloads: List<FileEntry> = emptyList(),   // 90+ days in Download
+    val duplicateExtras: List<FileEntry> = emptyList(),// extra copies, first kept
+) {
+    /** Safe to pre-select: temp/empty + old installers. */
+    val safe: List<FileEntry> get() = tempFiles + oldInstallers
+    /** Everything found, de-duplicated by URI. */
+    val all: List<FileEntry>
+        get() = (tempFiles + oldInstallers + oldDownloads + duplicateExtras)
+            .distinctBy { it.uri }
+    val totalBytes: Long get() = all.sumOf { it.sizeBytes }
+    val safeBytes: Long get() = safe.distinctBy { it.uri }.sumOf { it.sizeBytes }
+}
 
 data class StorageInfo(val totalBytes: Long, val freeBytes: Long) {
     val usedBytes: Long get() = totalBytes - freeBytes
