@@ -309,7 +309,7 @@ fun HomeScreen(
                 }
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("পরিষ্কার", fontSize = 24.sp, fontWeight = FontWeight.ExtraBold,
+                    Text("CleanTom", fontSize = 24.sp, fontWeight = FontWeight.ExtraBold,
                         color = TextMain)
                     Text("Clean • খুঁজো • মুছো", color = TextDim, fontSize = 12.sp)
                 }
@@ -324,7 +324,7 @@ fun HomeScreen(
                         Box(Modifier.clip(RoundedCornerShape(18.dp))
                             .background(Color(0xFFEAF7E4))
                             .padding(horizontal = 14.dp, vertical = 10.dp)) {
-                            Text("হেই! 👋\nআজ ফোনটা পরিষ্কার করি?",
+                            Text("হেই! আমি Tom 👋\nআজ ফোনটা পরিষ্কার করি?",
                                 fontWeight = FontWeight.Bold, color = TextMain, fontSize = 15.sp)
                         }
                         Spacer(Modifier.height(12.dp))

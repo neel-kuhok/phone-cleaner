@@ -1,7 +1,7 @@
 <resources>
-    <string name="app_name">Phone Cleaner</string>
-    <string name="widget_name">ক্যাশ পরিষ্কার</string>
+    <string name="app_name">CleanTom</string>
+    <string name="widget_name">CleanTom ক্যাশ পরিষ্কার</string>
     <string name="widget_description">খালি জায়গা দেখো, এক ট্যাপে ক্যাশ পরিষ্কার করো</string>
-    <string name="widget_small_name">পরিষ্কার (ছোট)</string>
+    <string name="widget_small_name">CleanTom (ছোট)</string>
     <string name="widget_small_description">ছোট বাটন, এক ট্যাপে ক্যাশ পরিষ্কার</string>
 </resources>

@@ -1,4 +1,4 @@
-# Phone Cleaner ✨
+# CleanTom ✨
 
 Phone-er oproyojonio jinish khuje ber kore — lukano app, bloatware, boro file,
 purano download. **Kono kichu nije nije delete hoy na**, prottek delete-er age
@@ -28,7 +28,7 @@ English label. No ads, no tracking, no fake "RAM booster" / "CPU cooler"
 
 ## Home-screen Widget 🧹
 
-Home screen-e long-press → Widgets → **ক্যাশ পরিষ্কার** widget ta boshao.
+Home screen-e long-press → Widgets → **CleanTom ক্যাশ পরিষ্কার** widget ta boshao.
 Widget-e khali jayga % dekhabe, ar boro **"ক্যাশ পরিষ্কার করো"** button-e
 tap korle prothome screen-er char kinara **edge lighting-er moto jolbe**
 (mint/sky/coral gradient ghure ghure flow korbe, ~2 second), tarpor ei
@@ -41,8 +41,8 @@ dekhabe — Settings → Apps → Storage → Clear cache — ar boro app gula
 size onujayi sajano list theke direct Settings-e jawa jabe. Vua
 "sudhu ek tap-e sob cache gayeb" dekhano hoy na.
 
-**Chhoto widget-o ase (2x1):** Widgets list-e **"পরিষ্কার (ছোট)"** —
-gol gradient sparkle button + "পরিষ্কার" lekha + chhoto kore khali
+**Chhoto widget-o ase (2x1):** Widgets list-e **"CleanTom (ছোট)"** —
+gol gradient sparkle button + "CleanTom" lekha + chhoto kore khali
 jayga %. Tap korle boro widget-er motoi edge lighting jolbe, tarpor
 cache porishkar hobe. Jayga kom thakle eitai boshao.
 
