@@ -9,6 +9,8 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
 import android.provider.Settings
+import android.widget.Toast
+import android.app.RecoverableSecurityException
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -691,13 +693,25 @@ fun AppsScreen(apps: List<AppEntry>, scanned: Boolean, onScan: () -> Unit) {
                 items(shown, key = { it.packageName }) { app ->
                     AppRow(app,
                         onUninstall = {
-                            context.startActivity(Intent(Intent.ACTION_DELETE,
-                                Uri.parse("package:${app.packageName}")))
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_DELETE,
+                                    Uri.parse("package:${app.packageName}")))
+                            }.onFailure {
+                                Toast.makeText(context,
+                                    "Uninstall খোলা গেল না, Settings থেকে চেষ্টা করো",
+                                    Toast.LENGTH_LONG).show()
+                            }
                         },
                         onSettings = {
-                            context.startActivity(Intent(
-                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                Uri.parse("package:${app.packageName}")))
+                            runCatching {
+                                context.startActivity(Intent(
+                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    Uri.parse("package:${app.packageName}")))
+                            }.onFailure {
+                                Toast.makeText(context,
+                                    "Settings খোলা গেল না",
+                                    Toast.LENGTH_LONG).show()
+                            }
                         })
                 }
             }
@@ -804,19 +818,48 @@ fun FilesScreen(files: List<FileEntry>, oldDownloads: List<FileEntry>,
         ActivityResultContracts.StartIntentSenderForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
             selected.clear(); onRescan()
+            Toast.makeText(context, "ফাইল delete হইছে ✅",
+                Toast.LENGTH_SHORT).show()
         }
     }
 
     fun deleteSelected() {
         if (selected.isEmpty()) return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            // System consent dialog; user confirms there.
-            val pending = MediaStore.createDeleteRequest(
-                context.contentResolver, selected.toList())
-            deleteLauncher.launch(IntentSenderRequest.Builder(pending.intentSender).build())
-        } else {
-            selected.forEach { runCatching { context.contentResolver.delete(it, null, null) } }
-            selected.clear(); onRescan()
+        // Never crash on delete: any failure becomes a Bengali toast.
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                // System consent dialog; user confirms there.
+                val pending = MediaStore.createDeleteRequest(
+                    context.contentResolver, selected.toList())
+                deleteLauncher.launch(
+                    IntentSenderRequest.Builder(pending.intentSender).build())
+            } else {
+                var deleted = 0
+                selected.toList().forEach { uri ->
+                    try {
+                        deleted += context.contentResolver.delete(uri, null, null)
+                    } catch (e: RecoverableSecurityException) {
+                        // Android 10: ask user consent for this file.
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            runCatching {
+                                deleteLauncher.launch(IntentSenderRequest.Builder(
+                                    e.userAction.actionIntent.intentSender).build())
+                            }
+                        }
+                    } catch (e: SecurityException) {
+                        // No permission for this file; skip it.
+                    }
+                }
+                selected.clear(); onRescan()
+                Toast.makeText(context,
+                    if (deleted > 0) "$deleted টা ফাইল delete হইছে"
+                    else "Delete করা গেল না, permission লাগতে পারে",
+                    Toast.LENGTH_LONG).show()
+            }
+        }.onFailure {
+            Toast.makeText(context,
+                "Delete করা গেল না 😔 আবার স্ক্যান করে চেষ্টা করো",
+                Toast.LENGTH_LONG).show()
         }
     }
 

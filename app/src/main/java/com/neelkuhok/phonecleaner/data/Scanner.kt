@@ -76,9 +76,17 @@ object Scanner {
      */
     fun scanLargeFiles(context: Context, minBytes: Long = 10L * 1024 * 1024): List<FileEntry> {
         val results = mutableListOf<FileEntry>()
-        val collections = listOf(
-            MediaStore.Files.getContentUri("external"),
-        )
+        // NOTE: URIs must come from a concrete collection (Images/Video/
+        // Audio/Downloads). MediaStore.Files URIs make
+        // MediaStore.createDeleteRequest() throw and crash the app.
+        val collections = buildList {
+            add(MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL))
+            add(MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL))
+            add(MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL))
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                add(MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL))
+            }
+        }
         val projection = arrayOf(
             MediaStore.Files.FileColumns._ID,
             MediaStore.Files.FileColumns.DISPLAY_NAME,
@@ -117,7 +125,7 @@ object Scanner {
                 // Permission not granted yet; UI asks for it.
             }
         }
-        return results.sortedByDescending { it.sizeBytes }
+        return results.distinctBy { it.uri }.sortedByDescending { it.sizeBytes }
     }
 
     /** Old files sitting in Download (90+ days), any size >= 1 MB. */
