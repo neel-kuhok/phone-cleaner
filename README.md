@@ -4,9 +4,13 @@ Phone-er oproyojonio jinish khuje ber kore — lukano app, bloatware, boro file,
 purano download. **Kono kichu nije nije delete hoy na**, prottek delete-er age
 tumi confirm korba.
 
-Light, fresh, premium UI: soft gradient background, glass card, storage ring,
-Bengali + English label, smooth animation. No ads, no tracking, no fake
-"RAM booster".
+Light, fresh, premium UI: leaf-green mascot theme, cute original robot
+character (leaf sprout, smiling — Compose Canvas-e aka), soft gradient
+background, glass card, storage ring, boro Smart Clean button, 2x2 tool
+card (Junk Cleaner / App Manager / Storage / Duplicate Finder), scanning
+screen-e magnifier-hate mascot, scan sheshe result screen. Bengali +
+English label. No ads, no tracking, no fake "RAM booster" / "CPU cooler"
+— jegula asole kaj kore na, ogula ei app-e nai.
 
 ## Ki ki kore
 
@@ -17,6 +21,8 @@ Bengali + English label, smooth animation. No ads, no tracking, no fake
 - **Boro file** — 10 MB+ file MediaStore diye khuje, select kore delete
   (system confirmation dialog ashe).
 - **Purano download** — Download folder-e 90+ diner purano file.
+- **Duplicate finder** — ek-i size + extension-er file group kore, prothom
+  copy rekhe baki gula delete-er jonno dekhay (nije miliye confirm korte hobe).
 - User app **Uninstall** button, system app-er jonno **Settings / Disable**
   guidance (system app uninstall kora jay na, Android-er niyom).
 

@@ -113,6 +113,8 @@ fun CleanerApp(
     var tab by remember { mutableStateOf(Tab.HOME) }
     var scanning by remember { mutableStateOf(false) }
     var scanned by remember { mutableStateOf(false) }
+    var showResult by remember { mutableStateOf(false) }
+    var fileMode by remember { mutableStateOf(FileMode.LARGE) }
     var apps by remember { mutableStateOf<List<AppEntry>>(emptyList()) }
     var files by remember { mutableStateOf<List<FileEntry>>(emptyList()) }
     var oldDownloads by remember { mutableStateOf<List<FileEntry>>(emptyList()) }
@@ -125,6 +127,8 @@ fun CleanerApp(
         Manifest.permission.READ_MEDIA_AUDIO,
     ) else arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
 
+    var pendingResult by remember { mutableStateOf(false) }
+
     fun runScan() {
         scanning = true
         scope.launch {
@@ -136,13 +140,15 @@ fun CleanerApp(
             apps = a; files = f; oldDownloads = o
             usageAccess = Scanner.hasUsageAccess(context)
             scanning = false; scanned = true
+            if (pendingResult) { showResult = true; pendingResult = false }
         }
     }
 
     val permLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()) { runScan() }
 
-    fun startScan() {
+    fun startScan(withResult: Boolean = false) {
+        pendingResult = withResult
         val granted = mediaPerms.all {
             ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
         }
@@ -212,14 +218,22 @@ fun CleanerApp(
             },
         ) { padding ->
             Box(Modifier.padding(padding)) {
-                when (tab) {
-                    Tab.HOME -> HomeScreen(storage, scanning, scanned, apps, files,
+                when {
+                    scanning -> ScanningScreen()
+                    showResult -> ResultScreen(apps, files, oldDownloads,
+                        onReviewFiles = { showResult = false; fileMode = FileMode.LARGE; tab = Tab.FILES },
+                        onReviewApps = { showResult = false; tab = Tab.APPS },
+                        onDone = { showResult = false; tab = Tab.HOME })
+                    tab == Tab.HOME -> HomeScreen(storage, scanning, scanned, apps, files,
                         oldDownloads, usageAccess,
-                        onScan = { startScan() },
+                        onScan = { startScan(withResult = true) },
                         onOpenApps = { tab = Tab.APPS },
-                        onOpenFiles = { tab = Tab.FILES })
-                    Tab.APPS -> AppsScreen(apps, scanned, onScan = { startScan() })
-                    Tab.FILES -> FilesScreen(files, oldDownloads, scanned,
+                        onOpenFiles = { fileMode = FileMode.LARGE; tab = Tab.FILES },
+                        onOpenDuplicates = { fileMode = FileMode.DUPLICATE; tab = Tab.FILES },
+                        onOpenOld = { fileMode = FileMode.OLD; tab = Tab.FILES })
+                    tab == Tab.APPS -> AppsScreen(apps, scanned, onScan = { startScan() })
+                    else -> FilesScreen(files, oldDownloads, scanned, fileMode,
+                        onModeChange = { fileMode = it },
                         onScan = { startScan() }, onRescan = { runScan() })
                 }
             }
@@ -245,7 +259,7 @@ fun GlassCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.()
 fun StorageRing(storage: StorageInfo) {
     val animated by animateFloatAsState(storage.usedFraction,
         tween(1200), label = "ring")
-    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(190.dp)) {
+    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(152.dp)) {
         Canvas(Modifier.fillMaxSize()) {
             val stroke = 26f
             drawArc(Color(0xFFE6ECF9), -90f, 360f, false,
@@ -259,7 +273,7 @@ fun StorageRing(storage: StorageInfo) {
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text("${(storage.usedFraction * 100).toInt()}%",
-                fontSize = 44.sp, fontWeight = FontWeight.ExtraBold, color = TextMain)
+                fontSize = 34.sp, fontWeight = FontWeight.ExtraBold, color = TextMain)
             Text("ব্যবহৃত • Used", color = TextDim, fontSize = 13.sp)
             Text("${formatBytes(storage.freeBytes)} খালি",
                 color = TealDeep, fontWeight = FontWeight.Bold, fontSize = 14.sp)
@@ -273,39 +287,100 @@ fun HomeScreen(
     apps: List<AppEntry>, files: List<FileEntry>, oldDownloads: List<FileEntry>,
     usageAccess: Boolean, onScan: () -> Unit,
     onOpenApps: () -> Unit, onOpenFiles: () -> Unit,
+    onOpenDuplicates: () -> Unit, onOpenOld: () -> Unit,
 ) {
     val context = LocalContext.current
     val hidden = apps.count { it.isSystem || !it.isEnabled }
     val bloat = apps.count { it.looksLikeBloat }
     val reclaimable = files.sumOf { it.sizeBytes }
+    val dupGroups = Scanner.findDuplicates(files)
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+        // Brand header
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("ফোন পরিষ্কার করো 🧹",
-                        style = MaterialTheme.typography.headlineLarge,
-                        color = TealDeep)
-                    Spacer(Modifier.height(4.dp))
-                    Text("চলো, অপ্রয়োজনীয় জিনিসগুলো খুঁজে ফেলি!",
-                        color = TextDim, fontSize = 15.sp)
-                }
-                // playful illustrated badge (own style, mint/sky/coral)
-                Box(Modifier.size(92.dp)
-                    .background(Brush.radialGradient(
-                        listOf(Color(0xFFD9F6EC), Color(0xFFBDEBFF))),
-                        CircleShape),
+                Box(Modifier.size(44.dp).background(HeroGradient, CircleShape),
                     contentAlignment = Alignment.Center) {
-                    Text("✨", fontSize = 26.sp,
-                        modifier = Modifier.align(Alignment.TopEnd)
-                            .padding(end = 10.dp, top = 8.dp))
-                    Text("📱", fontSize = 40.sp)
-                    Text("🧽", fontSize = 22.sp,
-                        modifier = Modifier.align(Alignment.BottomStart)
-                            .padding(start = 10.dp, bottom = 8.dp))
+                    Icon(Icons.Filled.Eco, null, tint = Color.White,
+                        modifier = Modifier.size(26.dp))
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("পরিষ্কার", fontSize = 24.sp, fontWeight = FontWeight.ExtraBold,
+                        color = TextMain)
+                    Text("Clean • খুঁজো • মুছো", color = TextDim, fontSize = 12.sp)
+                }
+                if (scanned) Badge("${apps.size} অ্যাপ", LeafDeep)
+            }
+        }
+        // Mascot greeting + storage ring
+        item {
+            GlassCard(Modifier.fillMaxWidth()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Box(Modifier.clip(RoundedCornerShape(18.dp))
+                            .background(Color(0xFFEAF7E4))
+                            .padding(horizontal = 14.dp, vertical = 10.dp)) {
+                            Text("হেই! 👋\nআজ ফোনটা পরিষ্কার করি?",
+                                fontWeight = FontWeight.Bold, color = TextMain, fontSize = 15.sp)
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        StatLine("মোট • Total", formatBytes(storage.totalBytes), Violet)
+                        StatLine("খালি • Free", formatBytes(storage.freeBytes), LeafDeep)
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        RobotMascot(Modifier.size(118.dp), MascotMood.HELLO)
+                        StorageRing(storage)
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+                // Smart Clean
+                Button(
+                    onClick = onScan, enabled = !scanning,
+                    modifier = Modifier.fillMaxWidth().height(60.dp)
+                        .shadow(14.dp, RoundedCornerShape(20.dp),
+                            ambientColor = Leaf.copy(alpha = 0.5f),
+                            spotColor = Leaf.copy(alpha = 0.5f)),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent),
+                    contentPadding = PaddingValues(0.dp),
+                ) {
+                    Box(Modifier.fillMaxSize().background(HeroGradient, RoundedCornerShape(20.dp)),
+                        contentAlignment = Alignment.Center) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Filled.Bolt, null, tint = Color.White,
+                                modifier = Modifier.size(24.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(if (scanned) "আবার স্মার্ট ক্লিন" else "স্মার্ট ক্লিন • Smart Clean",
+                                color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
+                            Icon(Icons.Filled.ChevronRight, null, tint = Color.White)
+                        }
+                    }
+                }
+            }
+        }
+        // 2x2 tools
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    ToolCard(Modifier.weight(1f), Icons.Filled.DeleteSweep, "জাঙ্ক ক্লিনার",
+                        "Junk Cleaner", if (scanned) formatBytes(reclaimable) else "স্ক্যান করো",
+                        LeafDeep, Color(0xFFE3F7E4), onOpenFiles)
+                    ToolCard(Modifier.weight(1f), Icons.Filled.Apps, "অ্যাপ ম্যানেজার",
+                        "App Manager", if (scanned) "${apps.size} টা অ্যাপ" else "স্ক্যান করো",
+                        Violet, Color(0xFFEAF2FF), onOpenApps)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    ToolCard(Modifier.weight(1f), Icons.Filled.PieChart, "স্টোরেজ",
+                        "Storage", "${(storage.usedFraction * 100).toInt()}% ব্যবহৃত",
+                        Amber, Color(0xFFFFF1DE), onOpenFiles)
+                    ToolCard(Modifier.weight(1f), Icons.Filled.ContentCopy, "ডুপ্লিকেট",
+                        "Duplicate Finder",
+                        if (scanned) "${dupGroups.size} গ্রুপ" else "স্ক্যান করো",
+                        Rose, Color(0xFFFFE9E2), onOpenDuplicates)
                 }
             }
         }
@@ -313,67 +388,21 @@ fun HomeScreen(
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxWidth()) {
-                    PastelStat(Modifier.weight(1f), "📱", "${apps.size}",
-                        "মোট অ্যাপ", Color(0xFFE3F7F0))
                     PastelStat(Modifier.weight(1f), "🙈", "$hidden",
                         "লুকানো অ্যাপ", Color(0xFFEAF2FF))
-                    PastelStat(Modifier.weight(1f), "🗑️",
-                        formatBytes(reclaimable), "মুক্ত হতে পারে",
-                        Color(0xFFFFE9E2))
+                    PastelStat(Modifier.weight(1f), "🗑️", "$bloat",
+                        "Bloatware?", Color(0xFFFFE9E2))
+                    PastelStat(Modifier.weight(1f), "⬇️", "${oldDownloads.size}",
+                        "পুরানো ডাউনলোড", Color(0xFFE3F7E4))
                 }
             }
-        }
-        item {
-            GlassCard(Modifier.fillMaxWidth()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    StorageRing(storage)
-                    Spacer(Modifier.width(16.dp))
-                    Column(Modifier.weight(1f)) {
-                        StatLine("মোট • Total", formatBytes(storage.totalBytes), Violet)
-                        StatLine("ব্যবহৃত • Used", formatBytes(storage.usedBytes), Rose)
-                        StatLine("খালি • Free", formatBytes(storage.freeBytes), TealDeep)
-                    }
-                }
-                Spacer(Modifier.height(16.dp))
-                Button(
-                    onClick = onScan, enabled = !scanning,
-                    modifier = Modifier.fillMaxWidth().height(56.dp),
-                    shape = RoundedCornerShape(18.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent),
-                    contentPadding = PaddingValues(0.dp),
-                ) {
-                    Box(Modifier.fillMaxSize().background(HeroGradient, RoundedCornerShape(18.dp)),
-                        contentAlignment = Alignment.Center) {
-                        if (scanning) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                CircularProgressIndicator(color = Color.White,
-                                    modifier = Modifier.size(20.dp), strokeWidth = 2.5.dp)
-                                Spacer(Modifier.width(10.dp))
-                                Text("স্ক্যান হচ্ছে… Scanning", color = Color.White,
-                                    fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                            }
-                        } else {
-                            Text(if (scanned) "আবার স্ক্যান করো • Scan Again"
-                                 else "স্ক্যান শুরু করো • Start Scan",
-                                color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                        }
-                    }
-                }
-            }
-        }
-        if (scanned) {
             item {
                 AnimatedVisibility(true, enter = fadeIn() + slideInVertically { it / 3 }) {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         CategoryCard(Icons.Filled.VisibilityOff, "লুকানো অ্যাপ",
-                            "Hidden / system apps", "$hidden টা পাওয়া গেছে", Violet, onOpenApps)
-                        CategoryCard(Icons.Filled.DeleteSweep, "Bloatware সন্দেহ",
-                            "Preinstalled, never used", "$bloat টা", Rose, onOpenApps)
-                        CategoryCard(Icons.Filled.Folder, "বড় ফাইল",
-                            "Large files (10 MB+)",
-                            "${files.size} টা • ${formatBytes(reclaimable)}", Amber, onOpenFiles)
+                            "Hidden / system apps", "$hidden টা", Violet, onOpenApps)
                         CategoryCard(Icons.Filled.Download, "পুরানো ডাউনলোড",
-                            "Old downloads (90+ days)", "${oldDownloads.size} টা", Sky, onOpenFiles)
+                            "Old downloads (90+ days)", "${oldDownloads.size} টা", Sky, onOpenOld)
                     }
                 }
             }
@@ -405,9 +434,144 @@ fun HomeScreen(
             }
         }
         item {
-            Text("কোনো কিছু নিজে নিজে delete হবে না। প্রতিটা delete-এর আগে তোমার confirmation লাগবে। No ads, no tracking, no fake RAM booster.",
+            Text("কোনো কিছু নিজে নিজে delete হবে না। প্রতিটা delete-এর আগে তোমার confirmation লাগবে। No ads, no tracking, no fake RAM booster / CPU cooler.",
                 color = TextDim, fontSize = 13.sp)
         }
+    }
+}
+
+@Composable
+fun ToolCard(modifier: Modifier, icon: ImageVector, bn: String, en: String,
+             value: String, color: Color, bg: Color, onClick: () -> Unit) {
+    Column(modifier
+        .shadow(10.dp, RoundedCornerShape(26.dp), ambientColor = bg, spotColor = bg)
+        .clip(RoundedCornerShape(26.dp))
+        .background(GlassWhite)
+        .border(1.dp, Color.White.copy(alpha = 0.7f), RoundedCornerShape(26.dp))
+        .clickable { onClick() }
+        .padding(18.dp)) {
+        Box(Modifier.size(52.dp).background(bg, RoundedCornerShape(18.dp)),
+            contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = color, modifier = Modifier.size(28.dp))
+        }
+        Spacer(Modifier.height(12.dp))
+        Text(bn, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp, color = TextMain)
+        Text(en, color = TextDim, fontSize = 12.sp)
+        Spacer(Modifier.height(6.dp))
+        Text(value, fontWeight = FontWeight.Bold, color = color, fontSize = 14.sp)
+    }
+}
+
+@Composable
+fun ScanningScreen() {
+    val steps = listOf(
+        "অ্যাপ খুঁজতেছি (লুকানো সহ)" to Icons.Filled.Apps,
+        "বড় ফাইল খুঁজতেছি" to Icons.Filled.Folder,
+        "পুরানো ডাউনলোড দেখতেছি" to Icons.Filled.Download,
+        "ডুপ্লিকেট মিলাচ্ছি" to Icons.Filled.ContentCopy,
+    )
+    Column(Modifier.fillMaxSize().padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center) {
+        Box(contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(color = Leaf, strokeWidth = 6.dp,
+                modifier = Modifier.size(240.dp))
+            RobotMascot(Modifier.size(190.dp), MascotMood.SCAN)
+        }
+        Spacer(Modifier.height(20.dp))
+        Text("স্ক্যান হচ্ছে…", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = TextMain)
+        Text("জাঙ্ক ফাইল খুঁজতেছি, একটু অপেক্ষা করো", color = TextDim)
+        Spacer(Modifier.height(24.dp))
+        GlassCard(Modifier.fillMaxWidth()) {
+            steps.forEach { (label, icon) ->
+                Row(Modifier.padding(vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Icon(icon, null, tint = LeafDeep, modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Text(label, color = TextMain, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f))
+                    CircularProgressIndicator(color = Leaf, strokeWidth = 2.5.dp,
+                        modifier = Modifier.size(18.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ResultScreen(apps: List<AppEntry>, files: List<FileEntry>,
+                 oldDownloads: List<FileEntry>,
+                 onReviewFiles: () -> Unit, onReviewApps: () -> Unit,
+                 onDone: () -> Unit) {
+    val hidden = apps.count { it.isSystem || !it.isEnabled }
+    val bloat = apps.count { it.looksLikeBloat }
+    val reclaimable = files.sumOf { it.sizeBytes }
+    val dupGroups = Scanner.findDuplicates(files)
+    LazyColumn(Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        item { RobotMascot(Modifier.size(190.dp), MascotMood.DONE) }
+        item {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.size(52.dp).background(HeroGradient, CircleShape),
+                    contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.Check, null, tint = Color.White,
+                        modifier = Modifier.size(30.dp))
+                }
+                Spacer(Modifier.height(12.dp))
+                Text("স্ক্যান শেষ! 🎉", fontSize = 28.sp,
+                    fontWeight = FontWeight.ExtraBold, color = TextMain)
+                Text(formatBytes(reclaimable), fontSize = 44.sp,
+                    fontWeight = FontWeight.ExtraBold, color = LeafDeep)
+                Text("বড় ফাইলে মুক্ত হতে পারে — delete করার আগে নিজে দেখে নাও",
+                    color = TextDim, fontSize = 13.sp)
+            }
+        }
+        item {
+            GlassCard(Modifier.fillMaxWidth()) {
+                ResultLine("বড় ফাইল (10 MB+)", "${files.size} টা • ${formatBytes(reclaimable)}")
+                ResultLine("লুকানো / system অ্যাপ", "$hidden টা")
+                ResultLine("Bloatware সন্দেহ", "$bloat টা")
+                ResultLine("ডুপ্লিকেট গ্রুপ", "${dupGroups.size} টা")
+                ResultLine("পুরানো ডাউনলোড", "${oldDownloads.size} টা")
+            }
+        }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth()) {
+                Button(onClick = onReviewFiles,
+                    modifier = Modifier.fillMaxWidth().height(58.dp),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent),
+                    contentPadding = PaddingValues(0.dp)) {
+                    Box(Modifier.fillMaxSize().background(HeroGradient, RoundedCornerShape(20.dp)),
+                        contentAlignment = Alignment.Center) {
+                        Text("ফাইলগুলো দেখি", color = Color.White,
+                            fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
+                    }
+                }
+                OutlinedButton(onClick = onReviewApps,
+                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                    shape = RoundedCornerShape(18.dp)) {
+                    Text("অ্যাপগুলো দেখি", fontWeight = FontWeight.Bold)
+                }
+                TextButton(onClick = onDone, modifier = Modifier.fillMaxWidth()) {
+                    Text("পরে করবো", color = TextDim)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ResultLine(label: String, value: String) {
+    Row(Modifier.padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Filled.CheckCircle, null, tint = Leaf, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(10.dp))
+        Text(label, color = TextMain, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.weight(1f))
+        Text(value, fontWeight = FontWeight.ExtraBold, color = TextMain)
     }
 }
 
@@ -614,13 +778,27 @@ fun Badge(text: String, color: Color) {
     }
 }
 
+enum class FileMode(val bn: String) {
+    LARGE("বড় ফাইল (10 MB+)"), OLD("পুরানো ডাউনলোড"), DUPLICATE("ডুপ্লিকেট")
+}
+
 @Composable
 fun FilesScreen(files: List<FileEntry>, oldDownloads: List<FileEntry>,
-                scanned: Boolean, onScan: () -> Unit, onRescan: () -> Unit) {
+                scanned: Boolean, mode: FileMode, onModeChange: (FileMode) -> Unit,
+                onScan: () -> Unit, onRescan: () -> Unit) {
     val context = LocalContext.current
-    var showOld by remember { mutableStateOf(false) }
     val selected = remember { mutableStateListOf<Uri>() }
-    val shown = if (showOld) oldDownloads else files
+    val duplicates = remember(files) {
+        Scanner.findDuplicates(files).flatMap { group ->
+            // keep the first copy, offer the rest for deletion
+            group.drop(1)
+        }
+    }
+    val shown = when (mode) {
+        FileMode.LARGE -> files
+        FileMode.OLD -> oldDownloads
+        FileMode.DUPLICATE -> duplicates
+    }
 
     val deleteLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()) { result ->
@@ -648,17 +826,22 @@ fun FilesScreen(files: List<FileEntry>, oldDownloads: List<FileEntry>,
         Text("Select করে delete করো, confirmation আসবে", color = TextDim)
         Spacer(Modifier.height(14.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(false to "বড় ফাইল (10 MB+)", true to "পুরানো ডাউনলোড").forEach { (old, label) ->
-                val sel = showOld == old
+            FileMode.entries.forEach { m ->
+                val sel = mode == m
                 Box(Modifier.clip(RoundedCornerShape(50))
-                    .background(if (sel) Violet else Color.White)
+                    .background(if (sel) LeafDeep else Color.White)
                     .border(1.dp, StrokeSoft, RoundedCornerShape(50))
-                    .clickable { showOld = old; selected.clear() }
-                    .padding(horizontal = 16.dp, vertical = 9.dp)) {
-                    Text(label, color = if (sel) Color.White else TextDim,
+                    .clickable { onModeChange(m); selected.clear() }
+                    .padding(horizontal = 14.dp, vertical = 9.dp)) {
+                    Text(m.bn, color = if (sel) Color.White else TextDim,
                         fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                 }
             }
+        }
+        if (mode == FileMode.DUPLICATE) {
+            Spacer(Modifier.height(10.dp))
+            Text("একই size + extension-এর ফাইল। প্রতি গ্রুপে প্রথম কপিটা রাখা হইছে, বাকিগুলো এখানে। Delete করার আগে নিজে মিলিয়ে নাও।",
+                color = TextDim, fontSize = 12.sp)
         }
         Spacer(Modifier.height(14.dp))
         if (!scanned) {
@@ -730,7 +913,7 @@ fun fileIcon(mime: String?): ImageVector = when {
 fun EmptyState(bn: String, en: String, onScan: (() -> Unit)?) {
     GlassCard(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(Icons.Filled.Search, null, tint = Teal, modifier = Modifier.size(44.dp))
+            RobotMascot(Modifier.size(110.dp), MascotMood.SCAN)
             Spacer(Modifier.height(10.dp))
             Text(bn, fontWeight = FontWeight.Bold, color = TextMain, fontSize = 17.sp)
             Text(en, color = TextDim, fontSize = 13.sp)
