@@ -1,0 +1,16 @@
+<resources>
+    <style name="Theme.PhoneCleaner" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#F6F8FF</item>
+        <item name="android:statusBarColor">#F6F8FF</item>
+        <item name="android:navigationBarColor">#F6F8FF</item>
+    </style>
+    <!-- Transparent theme for the edge-lighting glow activity -->
+    <style name="Theme.EdgeGlow" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowDisablePreview">true</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+</resources>
